@@ -169,6 +169,11 @@ function messageFrom(
   if (raw.type === 'attachment') {
     return queuedHandback(raw, line, agentLabel) ?? queuedPrompt(raw, line, agentLabel) ?? queuedNotice(raw, line, agentLabel);
   }
+  // /recap and /cd can print on a standalone system line. The typed
+  // command is already in the preceding user turn.
+  if (raw.type === 'system' && raw.subtype === 'local_command') {
+    return commandNote(raw, raw.content, line, agentLabel);
+  }
   const role = roleOf(raw.type);
   if (role === null) return null;
   const message = asRecord(raw.message);
@@ -184,17 +189,8 @@ function messageFrom(
       handbackMessage(raw, raw.origin, message?.content, line, agentLabel);
   }
 
-  const output = role === 'user' ? commandOutput(message?.content) : null;
-  if (output !== null) {
-    return {
-      id: typeof raw.uuid === 'string' ? raw.uuid : fallbackId(line),
-      role: 'system',
-      segments: [{ kind: 'text', text: output }],
-      timestamp: parseTimestamp(raw.timestamp),
-      agentLabel,
-      isSidechain: raw.isSidechain === true,
-    };
-  }
+  const note = role === 'user' ? commandNote(raw, message?.content, line, agentLabel) : null;
+  if (note !== null) return note;
   const shell = role === 'user' ? shellSegments(message?.content) : null;
   if (shell !== null) {
     return {
@@ -220,9 +216,23 @@ function messageFrom(
 }
 
 /** A slash command's printed result, whether the turn is a string or one text block. */
-function commandOutput(content: unknown): string | null {
+function commandNote(
+  raw: Record<string, unknown>,
+  content: unknown,
+  line: string,
+  agentLabel: string | null
+): ChatMessage | null {
   const text = typeof content === 'string' ? content : singleText(content);
-  return text === null ? null : claudeCommandOutput(text);
+  const output = text === null ? null : claudeCommandOutput(text);
+  if (output === null) return null;
+  return {
+    id: typeof raw.uuid === 'string' ? raw.uuid : fallbackId(line),
+    role: 'system',
+    segments: [{ kind: 'text', text: output }],
+    timestamp: parseTimestamp(raw.timestamp),
+    agentLabel,
+    isSidechain: raw.isSidechain === true,
+  };
 }
 
 /**
