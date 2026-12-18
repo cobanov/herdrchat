@@ -116,6 +116,20 @@ describe('exact Codex transcript resolution', () => {
     expect(host.commands.some((command) => command.includes('sqlite3'))).toBe(false);
   });
 
+  it('identifies a missing sqlite3 CLI and retries after the host is fixed', async () => {
+    const host = new CodexHost();
+    host.matches += path.replace('/sessions/', '/archived_sessions/') + '\n';
+    host.pointer = '__HERDRCHAT_NO_SQLITE3__\n';
+    const store = new TranscriptStore(host);
+    await expect(store.codexTranscriptPath(id)).rejects.toMatchObject({
+      code: 'transcript_tools_missing', message: expect.stringContaining('sqlite3'),
+    });
+    expect(host.commands.some(command => command.includes('command -v sqlite3'))).toBe(true);
+    expect(host.commands.some(command => command.includes('head -n 1'))).toBe(false);
+    host.pointer = path + '\n';
+    expect(await store.codexTranscriptPath(id)).toBe(path);
+  });
+
   it('rejects duplicate files and mismatched metadata without reading messages', async () => {
     const host = new CodexHost();
     host.matches += path.replace('/sessions/', '/archived_sessions/') + '\n';

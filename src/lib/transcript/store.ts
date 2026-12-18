@@ -326,10 +326,15 @@ export class TranscriptStore {
   /** Which of a thread's rollout files Codex is writing, by its own state database. */
   private async currentCodexRollout(sessionId: string, paths: readonly string[]): Promise<string> {
     const output = await this.shell(
+      'command -v sqlite3 >/dev/null 2>&1 || { echo __HERDRCHAT_NO_SQLITE3__; exit 0; }; ' +
       'for db in "${CODEX_HOME:-$HOME/.codex}"/state_*.sqlite; do ' +
       `[ -f "$db" ] && sqlite3 -readonly "$db" ${shellQuote(`select rollout_path from threads where id = '${sessionId}'`)} 2>/dev/null; ` +
       'done; true'
     );
+    if (output.trim() === '__HERDRCHAT_NO_SQLITE3__') {
+      throw new HerdrError('transcript_tools_missing',
+        'Multiple Codex transcripts match this session. Install sqlite3 on the SSH host or add it to the non-interactive SSH PATH, then retry. Nothing was opened.');
+    }
     const current = output.split('\n').find(line => paths.includes(line.trim()))?.trim();
     if (current === undefined) {
       throw new HerdrError('codex_session_ambiguous',
