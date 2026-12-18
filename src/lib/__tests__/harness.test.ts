@@ -84,6 +84,32 @@ describe('Claude harness lines (#78)', () => {
     expect(parseTranscriptLine(user([{ type: 'text', text: '<local-command-stdout>Cancelled</local-command-stdout>' }]))?.role).toBe('system');
   });
 
+  it.each([
+    ['recap', '', 'stdout', 'Recap: 3 items done, 1 left.'],
+    ['cd', 'src', 'stdout', 'Changed directory to src'],
+    ['cd', 'missing', 'stderr', 'Directory does not exist'],
+  ])('shows /%s %s once, followed by its local %s note (#204)', (command, args, channel, result) => {
+    const typed = user(`<command-name>/${command}</command-name><command-args>${args}</command-args>`);
+    const output = JSON.stringify({
+      type: 'system', subtype: 'local_command', uuid: 'out', commandRun: { command, args },
+      content: `<local-command-${channel}>${result}</local-command-${channel}>`,
+    });
+    const messages = parseTranscript([typed, output].join('\n'));
+    expect(messages.map((message) => [message.role, displayText(message)])).toEqual([
+      ['user', `/${command} ${args}`.trim()],
+      ['system', result],
+    ]);
+    expect(messages[1]?.id).toBe('out');
+  });
+
+  it.each([
+    ['local_command', '<local-command-stdout></local-command-stdout>'],
+    ['local_command', 'internal information'],
+    ['other', '<local-command-stdout>hidden</local-command-stdout>'],
+  ])('keeps unrelated or empty system output hidden (%s, %s)', (subtype, content) => {
+    expect(parseTranscriptLine(JSON.stringify({ type: 'system', subtype, content }))).toBeNull();
+  });
+
   it('shows shell mode as a ! command', () => {
     expect(claudeUserText('<bash-input>ls -la</bash-input>')).toBe('! ls -la');
   });
